@@ -435,12 +435,12 @@
 
     .viewer-placeholder {
       flex: 1;
-      min-height: 260px;
+      min-height: 240px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 0.5rem;
+      gap: 0.55rem;
       color: var(--muted);
       font-size: 0.94rem;
       padding: 1.5rem;
@@ -450,6 +450,25 @@
 
     .viewer-placeholder strong {
       color: #334155;
+    }
+
+    .mobile-open-btn {
+      margin-top: 0.45rem;
+      padding: 0.65rem 1.15rem;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #fff;
+      background: var(--primary);
+      border-radius: 8px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+    }
+
+    .mobile-open-btn:hover {
+      background: var(--primary-hover);
     }
 
     @media (max-width: 900px) {
@@ -468,7 +487,7 @@
       }
       .right-panel {
         flex: none;
-        min-height: 60vh;
+        min-height: 240px;
       }
     }
 
@@ -496,7 +515,7 @@
         font-size: 0.84rem;
       }
       .right-panel {
-        min-height: 55vh;
+        min-height: 220px;
       }
       #pdfFrame {
         min-height: 360px;
@@ -594,6 +613,19 @@
     const itemsPerPage = 10;
     const maxVisibleButtons = 10;
 
+    function isMobileViewport() {
+      return window.matchMedia("(max-width: 900px)").matches;
+    }
+
+    function escapeHtml(text) {
+      return String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
     function formatSyncTime(date = new Date()) {
       return date.toLocaleString("ko-KR", {
         year: "numeric",
@@ -679,14 +711,28 @@
       const safeFile = encodeURIComponent(item.pdf.trim());
       const pageNum = parseInt(item.page, 10) || 1;
       const pdfUrl = `files/${safeFile}#page=${pageNum}`;
-      const newTabUrl = `files/${safeFile}#page=${pageNum}`;
 
       document.querySelectorAll("#faqTable tr").forEach(tr => tr.classList.remove("active-row"));
       if (rowEl) rowEl.classList.add("active-row");
 
       viewerTitle.textContent = `${item.pdf} (${pageNum}페이지)`;
-      openNewTab.href = newTabUrl;
+      openNewTab.href = pdfUrl;
       openNewTab.style.display = "inline-block";
+
+      if (isMobileViewport()) {
+        pdfFrame.style.display = "none";
+        pdfFrame.src = "about:blank";
+        placeholder.style.display = "flex";
+        placeholder.innerHTML = `
+          <div>모바일 브라우저는 내장 미리보기를 제한할 수 있습니다.</div>
+          <div><strong>${escapeHtml(item.pdf)}</strong> · <strong>${pageNum}페이지</strong></div>
+          <a class="mobile-open-btn" href="${pdfUrl}" target="_blank" rel="noopener noreferrer">
+            PDF 새 탭에서 열기 ↗
+          </a>
+        `;
+        document.querySelector(".right-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
 
       placeholder.style.display = "none";
       pdfFrame.style.display = "block";
@@ -694,10 +740,6 @@
       setTimeout(() => {
         pdfFrame.src = pdfUrl;
       }, 10);
-
-      if (window.matchMedia("(max-width: 900px)").matches) {
-        document.querySelector(".right-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
     }
 
     function renderTablePage(page) {
@@ -924,7 +966,8 @@
       }
 
       if (isManualRefresh) {
-        alert(`구글 시트 데이터를 새로고침하지 못했습니다.\n${detail}`);
+        alert(`구글 시트 데이터를 새로고침하지 못했습니다.
+${detail}`);
       }
     }
 
@@ -956,4 +999,3 @@
   </script>
 </body>
 </html>
-
