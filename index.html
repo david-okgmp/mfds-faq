@@ -847,20 +847,23 @@
       });
     }
 
-    function filterResults() {
-      if (!isLoaded) return;
-      const keyword = document.getElementById("searchInput").value.trim().toLowerCase();
-      updateActiveChip(keyword);
+   function filterResults() {
+  if (!isLoaded) return;
+  const rawKeyword = document.getElementById("searchInput").value.trim().toLowerCase();
+  updateActiveChip(rawKeyword);
 
-      filteredData = faqData.filter(item =>
-        (item.year || "").toLowerCase().includes(keyword) ||
-        (item.title || "").toLowerCase().includes(keyword)
-      );
-      currentPage = 1;
-      currentButtonStart = 1;
-      document.getElementById("resultCount").textContent = `총 ${filteredData.length}건 검색됨`;
-      renderTablePage(currentPage);
-    }
+  const tokens = rawKeyword.split(/\s+/).filter(Boolean);
+
+  filteredData = faqData.filter(item => {
+    const searchable = `${item.year || ""} ${item.title || ""}`.toLowerCase();
+    return tokens.every(token => searchable.includes(token));
+  });
+
+  currentPage = 1;
+  currentButtonStart = 1;
+  document.getElementById("resultCount").textContent = `총 ${filteredData.length}건 검색됨`;
+  renderTablePage(currentPage);
+}
 
     function normalizeFaqRows(rows) {
       return (rows || [])
