@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+html_content = r'''<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
@@ -43,7 +43,6 @@
       height: calc(100vh - 2rem);
     }
 
-    /* 상단 통합 헤더 */
     .topbar {
       background: var(--card);
       border: 1px solid var(--border);
@@ -131,7 +130,6 @@
       cursor: not-allowed;
     }
 
-    /* 좌·우 분할 본문 */
     .workspace {
       flex: 1;
       min-height: 0;
@@ -160,7 +158,6 @@
       flex: 1.1;
     }
 
-    /* 검색 영역 */
     .search-box {
       display: flex;
       gap: 0.5rem;
@@ -200,7 +197,6 @@
       background: var(--primary-hover);
     }
 
-    /* 빠른 키워드 칩 */
     .chip-row {
       display: flex;
       gap: 0.4rem;
@@ -239,7 +235,6 @@
       margin-bottom: 0.55rem;
     }
 
-    /* 표 + 로딩 오버레이 */
     .table-container {
       position: relative;
       flex: 1;
@@ -395,7 +390,6 @@
       opacity: 1;
     }
 
-    /* 우측 PDF 뷰어 */
     .viewer-header {
       padding: 0.75rem 1rem;
       background: #f8fafc;
@@ -458,7 +452,6 @@
       color: #334155;
     }
 
-    /* 태블릿·좁은 화면: 세로 스택 */
     @media (max-width: 900px) {
       .app {
         height: auto;
@@ -479,7 +472,6 @@
       }
     }
 
-    /* 모바일 최적화 */
     @media (max-width: 600px) {
       body {
         padding: 0.75rem;
@@ -527,7 +519,6 @@
     </header>
 
     <main class="workspace">
-      <!-- 좌측: 검색 및 목록 -->
       <section class="left-panel">
         <div class="search-box">
           <input type="text" id="searchInput" placeholder="연도 또는 제목 키워드를 입력하세요 (예: 2024, GMP, 허가)">
@@ -569,7 +560,6 @@
         <div class="pagination" id="pagination"></div>
       </section>
 
-      <!-- 우측: 해당 PDF 페이지 뷰어 -->
       <section class="right-panel">
         <div class="viewer-header">
           <span id="viewerTitle">PDF 미리보기</span>
@@ -585,7 +575,6 @@
   </div>
 
   <script>
-    // ✅ 구글 시트 및 Apps Script 웹 앱 URL 연동 완료
     const GOOGLE_SHEET_ID = "1YQ3da6gc6Xb6te3YBCVQOz-UGufIYxqZXffdhxsEVYQ";
     const GOOGLE_SHEET_GID = "0";
     const VIEW_COUNTER_API_URL = "https://script.google.com/macros/s/AKfycbzvZHVSac8DRpDTa9cJFXqLBHyZGQDXUG5LIGJf3gQWOEm0y6V1qmYEG_-FdiGZ0JHwaA/exec";
@@ -615,7 +604,6 @@
       });
     }
 
-    // 전체 사용자 통합 조회수 (Apps Script): 세션 최초 진입만 hit, 새로고침은 read
     async function syncSharedPageViews(action = "read") {
       const viewEl = document.getElementById("pageViews");
       if (!viewEl || !VIEW_COUNTER_API_URL) return;
@@ -688,7 +676,7 @@
 
       const safeFile = encodeURIComponent(item.pdf.trim());
       const pageNum = parseInt(item.page, 10) || 1;
-      const pdfUrl = `files/${safeFile}#page=${pageNum}&toolbar=0&navpanes=0`;
+      const pdfUrl = `files/${safeFile}#page=${pageNum}`;
       const newTabUrl = `files/${safeFile}#page=${pageNum}`;
 
       document.querySelectorAll("#faqTable tr").forEach(tr => tr.classList.remove("active-row"));
@@ -830,7 +818,7 @@
       renderTablePage(currentPage);
     }
 
-    function loadFromGoogleSheet(isManualRefresh = false) {
+    async function loadFromGoogleSheet(isManualRefresh = false) {
       if (isSyncing) return;
 
       const cacheBuster = `&_t=${Date.now()}`;
@@ -841,44 +829,48 @@
         document.getElementById("resultCount").textContent = "데이터를 불러오는 중...";
       }
 
-      Papa.parse(csvUrl, {
-        download: true,
-        header: true,
-        skipEmptyLines: true,
-        complete: function(results) {
-          document.getElementById("loadingStatus").textContent = "CSV 데이터 파싱 중...";
-          faqData = results.data.map(row => ({
-            year: row["연도"] || "",
-            title: row["제목"] || "",
-            pdf: row["PDF파일명"] || "",
-            page: row["페이지"] || "1"
-          }));
-          isLoaded = true;
-          document.getElementById("lastSyncTime").textContent = `마지막 동기화: ${formatSyncTime()}`;
-          filterResults();
-          setSyncState(false);
-        },
-        error: function(err) {
-          console.error("구글 시트 로드 오류:", err);
-          setSyncState(false);
-
-          if (!isLoaded) {
-            document.getElementById("resultCount").textContent = "데이터를 불러오는 데 실패했습니다.";
-            renderTablePage(1);
-          } else {
-            document.getElementById("resultCount").textContent =
-              `총 ${filteredData.length}건 검색됨 (동기화 실패 — 기존 데이터 유지)`;
-          }
-
-          if (isManualRefresh) {
-            alert("구글 시트 데이터를 새로고침하지 못했습니다. 시트 ID와 공유 권한을 확인해 주세요.");
-          }
+      try {
+        const res = await fetch(csvUrl, { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
         }
-      });
+        const csvText = await res.text();
+        document.getElementById("loadingStatus").textContent = "CSV 데이터 파싱 중...";
+
+        const results = Papa.parse(csvText, {
+          header: true,
+          skipEmptyLines: true
+        });
+
+        faqData = (results.data || []).map(row => ({
+          year: row["연도"] || "",
+          title: row["제목"] || "",
+          pdf: row["PDF파일명"] || "",
+          page: row["페이지"] || "1"
+        }));
+        isLoaded = true;
+        document.getElementById("lastSyncTime").textContent = `마지막 동기화: ${formatSyncTime()}`;
+        filterResults();
+        setSyncState(false);
+      } catch (err) {
+        console.error("구글 시트 로드 오류:", err);
+        setSyncState(false);
+
+        if (!isLoaded) {
+          document.getElementById("resultCount").textContent = `데이터 로드 실패 (${err.message})`;
+          renderTablePage(1);
+        } else {
+          document.getElementById("resultCount").textContent =
+            `총 ${filteredData.length}건 검색됨 (동기화 실패 — 기존 데이터 유지)`;
+        }
+
+        if (isManualRefresh) {
+          alert(`구글 시트 데이터를 새로고침하지 못했습니다. (${err.message})`);
+        }
+      }
     }
 
     window.addEventListener("DOMContentLoaded", () => {
-      // 세션 최초 진입 시에만 hit, 새로고침 시에는 read
       const alreadyHit = sessionStorage.getItem(VIEW_HIT_SESSION_KEY) === "1";
       syncSharedPageViews(alreadyHit ? "read" : "hit").then(() => {
         if (!alreadyHit) sessionStorage.setItem(VIEW_HIT_SESSION_KEY, "1");
@@ -906,3 +898,9 @@
   </script>
 </body>
 </html>
+'''
+
+with open("index.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+
+print("index.html ready for download.")
