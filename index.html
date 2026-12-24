@@ -579,7 +579,9 @@ html_content = r'''<!DOCTYPE html>
     const GOOGLE_SHEET_GID = "0";
     const VIEW_COUNTER_API_URL = "https://script.google.com/macros/s/AKfycbzvZHVSac8DRpDTa9cJFXqLBHyZGQDXUG5LIGJf3gQWOEm0y6V1qmYEG_-FdiGZ0JHwaA/exec";
 
-    const BASE_SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/export?format=csv&gid=${GOOGLE_SHEET_GID}`;
+    // 첫 번째 시트 로드를 위해 gviz CSV 엔드포인트 사용 (실패 시 export CSV 및 Apps Script action=faq 순으로 fallback)
+    const GVIZ_FIRST_SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:csv`;
+    const EXPORT_SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/export?format=csv&gid=${GOOGLE_SHEET_GID}`;
     const VIEW_HIT_SESSION_KEY = "medical_faq_view_hit_sent";
 
     let faqData = [];
@@ -818,55 +820,111 @@ html_content = r'''<!DOCTYPE html>
       renderTablePage(currentPage);
     }
 
+    function normalizeFaqRows(rows) {
+      return (rows || [])
+        .map(row => ({
+          year: String(row["연도"] ?? "").trim(),
+          title: String(row["제목"] ?? "").trim(),
+          pdf: String(row["PDF파일명"] ?? "").trim(),
+          page: String(row["페이지"] ?? "1").trim() || "1"
+        }))
+        .filter(item => item.year || item.title || item.pdf);
+    }
+
+    async function fetchCsvRows(url) {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const csvText = await res.text();
+      if (/<!doctype html|<html/i.test(csvText.slice(0, 300))) {
+        throw new Error("HTML 오류/로그인 응답 반환");
+      }
+      const parsed = Papa.parse(csvText, {
+        header: true,
+        skipEmptyLines: true
+      });
+      if (!parsed.data || parsed.data.length === 0) {
+        throw new Error("CSV 행 없음");
+      }
+      const first = parsed.data[0] || {};
+      if (!("연도" in first) && !("제목" in first) && !("PDF파일명" in first)) {
+        throw new Error("필수 헤더 불일치");
+      }
+      return normalizeFaqRows(parsed.data);
+    }
+
+    async function fetchFaqFromAppsScript() {
+      if (!VIEW_COUNTER_API_URL) throw new Error("Apps Script URL 없음");
+      const url = `${VIEW_COUNTER_API_URL}?action=faq&_t=${Date.now()}`;
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`Apps Script HTTP ${res.status}`);
+      const data = await res.json();
+      if (!Array.isArray(data.rows)) throw new Error("Apps Script rows 형식 오류");
+      return normalizeFaqRows(data.rows);
+    }
+
     async function loadFromGoogleSheet(isManualRefresh = false) {
       if (isSyncing) return;
 
-      const cacheBuster = `&_t=${Date.now()}`;
-      const csvUrl = `${BASE_SHEET_CSV_URL}${cacheBuster}`;
-
+      const ts = Date.now();
       setSyncState(true, isManualRefresh);
       if (!isLoaded) {
         document.getElementById("resultCount").textContent = "데이터를 불러오는 중...";
       }
 
+      const errors = [];
+
       try {
-        const res = await fetch(csvUrl, { cache: "no-store" });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const csvText = await res.text();
-        document.getElementById("loadingStatus").textContent = "CSV 데이터 파싱 중...";
-
-        const results = Papa.parse(csvText, {
-          header: true,
-          skipEmptyLines: true
-        });
-
-        faqData = (results.data || []).map(row => ({
-          year: row["연도"] || "",
-          title: row["제목"] || "",
-          pdf: row["PDF파일명"] || "",
-          page: row["페이지"] || "1"
-        }));
+        document.getElementById("loadingStatus").textContent = "첫 번째 시트(gviz CSV) 요청 중...";
+        faqData = await fetchCsvRows(`${GVIZ_FIRST_SHEET_CSV_URL}&_t=${ts}`);
         isLoaded = true;
         document.getElementById("lastSyncTime").textContent = `마지막 동기화: ${formatSyncTime()}`;
         filterResults();
         setSyncState(false);
+        return;
       } catch (err) {
-        console.error("구글 시트 로드 오류:", err);
+        errors.push(`gviz: ${err.message}`);
+      }
+
+      try {
+        document.getElementById("loadingStatus").textContent = "CSV 내보내기(export) 재시도 중...";
+        faqData = await fetchCsvRows(`${EXPORT_SHEET_CSV_URL}&_t=${ts}`);
+        isLoaded = true;
+        document.getElementById("lastSyncTime").textContent = `마지막 동기화: ${formatSyncTime()}`;
+        filterResults();
         setSyncState(false);
+        return;
+      } catch (err) {
+        errors.push(`export: ${err.message}`);
+      }
 
-        if (!isLoaded) {
-          document.getElementById("resultCount").textContent = `데이터 로드 실패 (${err.message})`;
-          renderTablePage(1);
-        } else {
-          document.getElementById("resultCount").textContent =
-            `총 ${filteredData.length}건 검색됨 (동기화 실패 — 기존 데이터 유지)`;
-        }
+      try {
+        document.getElementById("loadingStatus").textContent = "Apps Script(첫 번째 시트) 요청 중...";
+        faqData = await fetchFaqFromAppsScript();
+        isLoaded = true;
+        document.getElementById("lastSyncTime").textContent = `마지막 동기화: ${formatSyncTime()}`;
+        filterResults();
+        setSyncState(false);
+        return;
+      } catch (err) {
+        errors.push(`apps_script: ${err.message}`);
+      }
 
-        if (isManualRefresh) {
-          alert(`구글 시트 데이터를 새로고침하지 못했습니다. (${err.message})`);
-        }
+      const detail = errors.join(" | ");
+      console.error("구글 시트 로드 오류:", detail);
+      setSyncState(false);
+
+      if (!isLoaded) {
+        document.getElementById("resultCount").textContent = `데이터 로드 실패 (${detail})`;
+        renderTablePage(1);
+      } else {
+        document.getElementById("resultCount").textContent =
+          `총 ${filteredData.length}건 검색됨 (동기화 실패 — 기존 데이터 유지)`;
+      }
+
+      if (isManualRefresh) {
+        alert(`구글 시트 데이터를 새로고침하지 못했습니다.\n${detail}`);
       }
     }
 
@@ -900,7 +958,7 @@ html_content = r'''<!DOCTYPE html>
 </html>
 '''
 
-with open("index.html", "w", encoding="utf-8") as f:
+with open("index-v3.html", "w", encoding="utf-8") as f:
     f.write(html_content)
 
-print("index.html ready for download.")
+print("index-v3.html generated.")
